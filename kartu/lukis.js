@@ -61,11 +61,11 @@ const KANTOR = !LAYAR ? null : (() => {
     if (typeof Worker == 'function' && typeof OffscreenCanvas == 'function') {
       const n = Math.max(1, Math.min(KECIL ? 2 : 3, (navigator.hardwareConcurrency || 2) - 1)); hidup = true;
       for (let i = 0; i < n; i++) { const o = { w: new Worker('pelukis.js'), n: 0, siap: false }; o.w.onmessage = e => terima(o, e.data); o.w.onerror = e => { e.preventDefault && e.preventDefault(); bubar(); }; orang.push(o); }
-      setTimeout(() => { if (!orang.every(o => o.siap)) bubar(); }, 6000);
-      const kirimHuruf = () => { const a = aturan(); for (const o of orang) o.w.postMessage({ huruf: a }); }, l = document.querySelector('link[href*="fonts.googleapis"][rel=stylesheet],link[href="huruf.css"]'); if (!l || l.sheet) kirimHuruf(); else { l.addEventListener('load', kirimHuruf); l.addEventListener('error', kirimHuruf); }
+      setTimeout(() => { if (!orang.every(o => o.siap)) bubar(); }, 8000);
+      const kirimHuruf = () => { const a = aturan(); for (const o of orang) o.w.postMessage({ huruf: a }); }, l = document.querySelector('link[href*="fonts.googleapis"][rel=stylesheet],link[href^="huruf.css"]'); if (!l || l.sheet) kirimHuruf(); else { l.addEventListener('load', kirimHuruf); l.addEventListener('error', kirimHuruf); }
     }
   } catch { hidup = false; orang.length = 0; }
-  const suruh = j => { const o = orang.reduce((a, b) => b.n < a.n ? b : a); o.n++; j.st = 1; j.id = ++id; jalan.set(j.id, j); o.w.postMessage({ id: j.id, j: j.j, a: j.a }); };
+  const suruh = j => { const o = orang.reduce((a, b) => b.n < a.n ? b : a); o.n++; j.st = 1; j.sejak = performance.now(); j.id = ++id; jalan.set(j.id, j); o.w.postMessage({ id: j.id, j: j.j, a: j.a }); };
   const api = {
     KECIL, QK, sendiri, get hidup() { return hidup; }, get longgar() { return hidup && orang.some(o => o.n < 2); },
     // pekerjaan: { j: nama di LUKIS, a: argumen, f(hasil) }; st 0 = menunggu, 1 = sedang dilukis, 2 = jadi
@@ -73,6 +73,7 @@ const KANTOR = !LAYAR ? null : (() => {
     kirim(daftar) { while (this.longgar) { const j = daftar(); if (!j) return; suruh(j); } },
     tembus: (q, uv) => q.data[Math.min(q.height - 1, (1 - uv.y) * q.height | 0) * q.width + Math.min(q.width - 1, uv.x * q.width | 0)] > 120, // apakah titik ini kena gambarnya
     batal(j) { if (j.id) jalan.delete(j.id); },
+    ambilAlih(ms) { const t = performance.now(); for (const [k, j] of jalan) if (t - j.sejak > ms) { jalan.delete(k); j.st = 0; j.utama = true; } }, // pelukis yang diam terlalu lama: pekerjaannya diselesaikan halaman utama
     lebihAwal(j, a) { const b = { j, a, st: 0, r: null }; awal.set(j + JSON.stringify(a), b); if (hidup) suruh(b); },
   };
   // sampul dan pemandangannya mulai dilukis sekarang juga, sambil menunggu berkas 3D selesai diunduh

@@ -18,6 +18,7 @@ function kerjakan({ id, j, a }) {
 }
 onmessage = async ({ data: d }) => {
   if (!d.huruf) return kerjakan(d);
-  try { if (!d.huruf.length) throw 0; await Promise.all(d.huruf.map(async ([n, u, o]) => { const f = new FontFace(n, `url(${u})`, o); self.fonts.add(f); await f.load(); })); siapHuruf = true; } catch { self.hurufGagal = true; } tahu();
+  const lepas = () => { self.hurufGagal = !siapHuruf; tahu(); }, batas = setTimeout(lepas, 3000); // huruf yang tersendat tidak boleh menahan kartu: tulisannya dilukis di halaman utama dulu, dan pelukis ini menyusul begitu hurufnya datang
+  try { if (!d.huruf.length) throw 0; await Promise.all(d.huruf.map(async ([n, u, o]) => { const f = new FontFace(n, `url(${u})`, o); self.fonts.add(f); await f.load(); })); siapHuruf = true; } catch {} clearTimeout(batas); lepas();
 };
 postMessage({ siap: true });

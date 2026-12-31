@@ -5,16 +5,16 @@ Dua container: `rewind` (nginx, kartunya) dan `rewind-api` (Node, panel admin). 
 ## Jalankan
 
 ```sh
-cp .env.example .env                                # isi ALAMAT kalau domainnya sudah ada
+cp .env.example .env                                # isi ALAMAT dan CADDY_NET
 docker compose build --pull
 docker compose run --rm rewind-api atur-kunci       # sekali saja, kosongkan kalau mau dibuatkan kuncinya
 docker compose up -d
 ```
 
-- Kartu: http://localhost:8080
-- Panel admin: http://localhost:8080/#kelola, masuk pakai kunci pemilik tadi
+- Caddy: `reverse_proxy rewind:8080` di jaringan `CADDY_NET`. Tidak ada port yang dibuka di host
+- Panel admin: alamat kartumu ditambah `/#kelola`, masuk pakai kunci pemilik tadi
 
-**Harus lewat HTTPS.** Passcode, album, dan panel admin memakai kripto bawaan browser, yang cuma aktif di HTTPS atau `localhost`. Pasang reverse proxy (Caddy, nginx, Cloudflare Tunnel) yang meneruskan ke `127.0.0.1:8080` dan mengirim `X-Forwarded-For`. Kalau proxy-nya juga container, lihat catatan di bagian `networks` pada `docker-compose.yml`.
+**Harus lewat HTTPS.** Passcode, album, dan panel admin memakai kripto bawaan browser, yang cuma aktif di HTTPS atau `localhost`. Di belakang Cloudflare Tunnel, tambahkan `header_up X-Forwarded-For {header.CF-Connecting-IP}` di dalam `reverse_proxy`, supaya pembatas percobaan menghitung per pengunjung, bukan semuanya sekaligus.
 
 ## Yang sering dipakai
 
@@ -64,5 +64,5 @@ Yang tetap perlu kamu tahu: passcode teman bisa ditebak secara offline oleh oran
 
 ```sh
 npm test                                            # 13 uji API, butuh Node 26
-node uji/langsung.mjs http://127.0.0.1:8080         # 53 uji dari luar; setelahnya tunggu semenit sebelum masuk panel
+node uji/langsung.mjs https://alamat-kartumu        # 54 uji dari luar; setelahnya tunggu semenit sebelum masuk panel
 ```

@@ -37,6 +37,8 @@ function baca(q, batas) {
   if (!/^application\/json(;|$)/i.test(q.headers['content-type'] || '')) throw new Tolak(415, 'jenis_isi'); if (Number(q.headers['content-length']) > batas) throw new Tolak(413, 'too_large');
   return new Promise((ya, tidak) => { const P = []; let n = 0; q.on('data', d => { n += d.length; if (n > batas) { P.length = 0; return tidak(new Tolak(413, 'too_large')); } P.push(d); }); q.on('end', () => { try { const d = JSON.parse(Buffer.concat(P).toString('utf8')); d && typeof d == 'object' ? ya(d) : tidak(new Tolak(400, 'invalid_content')); } catch { tidak(new Tolak(400, 'invalid_content')); } }); q.on('error', tidak); q.on('aborted', () => tidak(new Tolak(400, 'terputus'))); });
 }
+// sisa kiriman dibaca sampai habis tanpa disimpan, baru dijawab. Kalau dijawab duluan, sambungannya putus di tengah dan nginx membalas 502, bukan alasan aslinya
+const buang = q => q.complete || q.destroyed ? null : new Promise(ya => { const t = setTimeout(() => q.destroy(), 60e3); for (const k of ['end', 'close', 'error']) q.once(k, () => { clearTimeout(t); ya(); }); q.removeAllListeners('data'); q.resume(); });
 function jawab(r, status, isi, kepala = {}) { const t = JSON.stringify(isi); r.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(t), 'cache-control': 'no-store', ...kepala }); r.end(t); }
 
 const ALUR = {
@@ -66,7 +68,7 @@ export async function jalankan() {
       await alur(q, r);
     } catch (e) {
       const t = e instanceof Tolak; if (!t) catat('galat', { alamat: String(q.url).slice(0, 80), pesan: String(e && e.message).slice(0, 200) }); // rinciannya cuma ke log
-      if (!r.headersSent) jawab(r, t ? e.status : 500, { kode: t ? e.kode : 'galat' }, { connection: 'close' }); if (!q.complete) { q.resume(); setTimeout(() => q.destroy(), 10e3).unref(); } // sisa kirimannya dibuang tanpa disimpan, supaya jawabannya sempat sampai
+      await buang(q); if (!r.headersSent && !r.destroyed) jawab(r, t ? e.status : 500, { kode: t ? e.kode : 'galat' }, { connection: 'close' });
     }
   });
   s.maxConnections = 200; s.maxHeadersCount = 60; s.on('clientError', (e, k) => { if (k.writable) k.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); });

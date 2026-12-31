@@ -63,6 +63,6 @@ Yang tetap perlu kamu tahu: passcode teman bisa ditebak secara offline oleh oran
 ## Uji ulang
 
 ```sh
-npm test                                            # 12 uji API, butuh Node 26
+npm test                                            # 13 uji API, butuh Node 26
 node uji/langsung.mjs http://127.0.0.1:8080         # 53 uji dari luar; setelahnya tunggu semenit sebelum masuk panel
 ```

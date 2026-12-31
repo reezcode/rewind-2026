@@ -1,5 +1,6 @@
 /* Gudang: satu-satunya bagian yang menyentuh berkas. Isinya sudah terkunci dari browser, jadi di sini cuma diperiksa bentuknya. */
 import { createHash, randomBytes } from 'node:crypto';
+import { constants as C } from 'node:fs';
 import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -25,8 +26,8 @@ export function periksaPesan(teks) { // disusun ulang dari bagian yang dikenal, 
 
 export const sidik = t => createHash('sha256').update(t).digest('hex');
 export async function tulis(tujuan, teks, mode = 0o644, lewat = SEMENTARA) { // ditulis ke berkas sementara dulu, lalu ditukar sekaligus: tidak ada berkas setengah jadi
-  const s = join(lewat, randomBytes(12).toString('hex')), f = await open(s, 'wx', mode);
-  try { await f.writeFile(teks); await f.sync(); } finally { await f.close(); } await rename(s, tujuan);
+  const s = join(lewat, randomBytes(12).toString('hex')), f = await open(s, C.O_WRONLY | C.O_CREAT | C.O_EXCL | C.O_SYNC, mode); // O_SYNC: langsung sampai ke disk. fsync() dilarang Node saat --permission aktif
+  try { await f.writeFile(teks); } finally { await f.close(); } await rename(s, tujuan);
 }
 
 export async function siapkan() {

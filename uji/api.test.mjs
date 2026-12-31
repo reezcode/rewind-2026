@@ -11,7 +11,8 @@ import vm from 'node:vm';
 import { bukaBrankas, bukti } from '../api/turunan.mjs';
 
 const SINI = import.meta.dirname, UTAMA = join(SINI, '../api/utama.mjs'), DATA = mkdtempSync(join(tmpdir(), 'rewind-')), PORT = 18081, KUNCI_P = 'kunci-uji-yang-panjang-sekali', KARTU = existsSync(join(SINI, '../kartu/kunci.js')) ? join(SINI, '../kartu/kunci.js') : join(SINI, '../../kunci.js');
-const env = { ...process.env, DATA, PORT_API: String(PORT), BATAS_MB: '10' }, perintah = (nama, masukan) => spawnSync(process.execPath, [UTAMA, nama], { env, input: masukan, encoding: 'utf8' });
+const env = { ...process.env, DATA, PORT_API: String(PORT), BATAS_MB: '10' }, OPSI = JSON.parse(readFileSync(join(SINI, '../Dockerfile'), 'utf8').match(/^ENTRYPOINT (\["\/usr.*\])$/m)[1]).slice(1, -1).map(o => o.replace('=/app/', `=${join(SINI, '../api')}/`).replace('=/data/', `=${DATA}/`)), // opsi Node yang sama persis dengan di container, termasuk --permission
+  perintah = (nama, masukan) => spawnSync(process.execPath, [...OPSI, UTAMA, nama], { env, input: masukan, encoding: 'utf8' });
 let S, ipKe = 0; const ipBaru = () => `198.51.100.${++ipKe}`;
 const minta = (cara, jalur, isi, kepala = {}) => new Promise((ya, tidak) => { // http biasa, supaya semua header bisa dipalsukan seperti penyerang
   const b = isi === undefined ? null : typeof isi == 'string' || Buffer.isBuffer(isi) ? isi : JSON.stringify(isi), q = request({ host: '127.0.0.1', port: PORT, method: cara, path: jalur, headers: { host: 'kartu.contoh', ...(b === null ? {} : { origin: 'https://kartu.contoh', 'content-type': 'application/json', 'content-length': Buffer.byteLength(b) }), 'x-real-ip': '203.0.113.9', ...kepala } }, r => { let t = ''; r.on('data', d => t += d); r.on('end', () => { let d = {}; try { d = JSON.parse(t); } catch {} ya({ s: r.statusCode, d, h: r.headers, t }); }); }); q.on('error', tidak); if (b !== null) q.write(b); q.end(); });
@@ -23,10 +24,11 @@ const ambilKunci = () => { const x = vm.createContext({ crypto, TextEncoder, Tex
 
 before(async () => {
   assert.equal(perintah('atur-kunci', 'pendek\n').status, 1); assert.equal(perintah('atur-kunci', 'aaaaaaaaaaaaaaaaaaaa\n').status, 1); assert.equal(perintah('atur-kunci', `${KUNCI_P}\nbeda-dari-yang-tadi\n`).status, 1);
-  const r = perintah('atur-kunci', `${KUNCI_P}\n${KUNCI_P}\n`); assert.equal(r.status, 0, r.stderr); S = spawn(process.execPath, [UTAMA], { env, stdio: ['ignore', 'pipe', 'inherit'] }); S.log = ''; await new Promise(ya => S.stdout.on('data', d => { S.log += d; if (/"siap"/.test(S.log)) ya(); }));
+  const r = perintah('atur-kunci', `${KUNCI_P}\n${KUNCI_P}\n`); assert.equal(r.status, 0, r.stderr); assert.ok(OPSI.includes('--permission')); S = spawn(process.execPath, [...OPSI, UTAMA], { env, stdio: ['ignore', 'pipe', 'inherit'] }); S.log = ''; await new Promise(ya => S.stdout.on('data', d => { S.log += d; if (/"siap"/.test(S.log)) ya(); }));
 });
 after(() => S.kill());
 
+test('cek hidup dan perintah asing', () => { assert.equal(perintah('hidup').status, 0); assert.equal(perintah('ngawur').status, 1); });
 test('kunci pemilik tidak tersimpan di server, dan berkasnya cuma bisa dibaca pemilik proses', () => {
   const f = join(DATA, 'rahasia/admin.json'); assert.ok(!readFileSync(f, 'utf8').includes(KUNCI_P)); assert.equal(statSync(f).mode & 0o777, 0o600); assert.equal(perintah('atur-kunci', `${KUNCI_P}\n${KUNCI_P}\n`).status, 1);
 });

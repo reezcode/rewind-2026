@@ -20,7 +20,7 @@ const KUNCI = (() => {
   const buka = async (k, e) => JSON.parse(dec.decode(await S.decrypt({ name: 'AES-GCM', iv: dari64(e.iv) }, k.aes, dari64(e.ct))));
   /* berkas album: AES-GCM dengan kunci acak milik albumnya. Nama berkas ikut diikat, jadi isinya tidak bisa ditukar dengan berkas lain. */
   const sandi = k => S.importKey('raw', dari64(k), 'AES-GCM', false, ['encrypt', 'decrypt']), gabung = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
-  const kunciBerkas = async (k, jalur, isi) => { const iv = acak(12), ct = new Uint8Array(await S.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(jalur) }, await sandi(k), isi)), u = new Uint8Array(12 + ct.length); u.set(iv); u.set(ct, 12); return gabung(u); };
+  const kunciMentah = async (k, jalur, isi) => { const iv = acak(12), ct = new Uint8Array(await S.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(jalur) }, await sandi(k), isi)), u = new Uint8Array(12 + ct.length); u.set(iv); u.set(ct, 12); return u; }, kunciBerkas = async (...a) => gabung(await kunciMentah(...a));
   const bukaBerkas = async (k, jalur, teks) => { const u = dari64(teks.trim()); return new Uint8Array(await S.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12), additionalData: enc.encode(jalur) }, await sandi(k), u.subarray(12))); };
   /* balasan surat: dikunci dengan kunci umum pemilik, jadi yang menulis pun tidak bisa membukanya lagi. Kunci pembukanya cuma ada di brankas. */
   const KURVA = { name: 'ECDH', namedCurve: 'P-256' }, mentah = async k => b64(new Uint8Array(await S.exportKey('raw', k)));
@@ -30,7 +30,7 @@ const KUNCI = (() => {
   };
   const id = (n = 9) => b64(acak(n)).replace(/[+/=]/g, x => ({ '+': 'a', '/': 'b' }[x] || '')); // nama acak untuk berkas, grup, dan orang
   return {
-    bisa: !!S, id, kunciBaru: () => b64(acak(32)), kunciBerkas, bukaBerkas, keTeks: gabung, dariTeks: dari64, enc: t => enc.encode(t), dec: u => dec.decode(u), rapi, garam: () => b64(acak(16)), PUTARAN,
+    bisa: !!S, id, kunciBaru: () => b64(acak(32)), kunciBerkas, kunciMentah, bukaBerkas, keTeks: gabung, dariTeks: dari64, enc: t => enc.encode(t), dec: u => dec.decode(u), rapi, garam: () => b64(acak(16)), PUTARAN,
     async bukti(kode, garam, putaran) { // tanda masuk ke server rumah: diturunkan dari kunci pemilik, tapi tidak bisa dipakai membuka brankas
       const bit = await S.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: dari64(garam), iterations: putaran }, await S.importKey('raw', enc.encode(kode), 'PBKDF2', false, ['deriveBits']), 256);
       return b64(new Uint8Array(await S.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode('masuk') }, await S.importKey('raw', bit, 'HKDF', false, ['deriveBits']), 256)));

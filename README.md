@@ -22,6 +22,10 @@ Balasan dari temanmu tersimpan di server ini dan dibaca di `/#kelola`, bagian Ba
 
 Kartu yang sudah dipasang sebelum fitur ini ada: buka `/#kelola`, lalu tekan Simpan sekali. Sebelum itu, suratnya masih memakai tombol WhatsApp yang lama.
 
+## Foto album
+
+Foto dikirim di belakang begitu dipilih, tiga sekaligus, jadi waktu Simpan ditekan tinggal menunggu sisanya. Sebelum disimpan, fotonya menunggu di `.titipan` dan belum jadi bagian kartu. Yang ditinggal lebih dari 12 jam dibuang sendiri.
+
 ## Yang sering dipakai
 
 ```sh
@@ -69,6 +73,6 @@ Yang tetap perlu kamu tahu: passcode teman bisa ditebak secara offline oleh oran
 ## Uji ulang
 
 ```sh
-npm test                                            # 14 uji API, butuh Node 26
-node uji/langsung.mjs https://alamat-kartumu        # 57 uji dari luar; setelahnya tunggu semenit sebelum masuk panel
+npm test                                            # 15 uji API, butuh Node 26
+node uji/langsung.mjs https://alamat-kartumu        # 59 uji dari luar; setelahnya tunggu semenit sebelum masuk panel
 ```

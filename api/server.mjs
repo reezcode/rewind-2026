@@ -1,7 +1,7 @@
-/* Server admin. Cuma delapan alamat: status, masuk, keluar, simpan, tiga untuk balasan surat, dan cek hidup. Tanpa paket npm sama sekali. */
+/* Server admin. Cuma sembilan alamat: status, masuk, keluar, foto, simpan, tiga untuk balasan surat, dan cek hidup. Tanpa paket npm sama sekali. */
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { bacaAdmin, daftarBalasan, hapusBalasan, simpan, simpanBalasan, siapkan, Tolak } from './gudang.mjs';
+import { bacaAdmin, BATAS_FOTO, daftarBalasan, hapusBalasan, simpan, simpanBalasan, siapkan, titip, Tolak } from './gudang.mjs';
 import { cocok } from './turunan.mjs';
 
 const PORT = Number(process.env.PORT_API) || 8081, ALAMAT = (process.env.ALAMAT || '').trim().replace(/\/+$/, '');
@@ -33,10 +33,11 @@ function asalBenar(q) { // penangkal CSRF: selain kuki SameSite, permintaan haru
   const s = q.headers['sec-fetch-site']; if (s && s != 'same-origin') return false; const o = q.headers.origin; if (!o) return false;
   if (ALAMAT) return o == ALAMAT; try { return new URL(o).host == q.headers.host; } catch { return false; }
 }
-function baca(q, batas) {
-  if (!/^application\/json(;|$)/i.test(q.headers['content-type'] || '')) throw new Tolak(415, 'jenis_isi'); if (Number(q.headers['content-length']) > batas) throw new Tolak(413, 'too_large');
-  return new Promise((ya, tidak) => { const P = []; let n = 0; q.on('data', d => { n += d.length; if (n > batas) { P.length = 0; return tidak(new Tolak(413, 'too_large')); } P.push(d); }); q.on('end', () => { try { const d = JSON.parse(Buffer.concat(P).toString('utf8')); d && typeof d == 'object' ? ya(d) : tidak(new Tolak(400, 'invalid_content')); } catch { tidak(new Tolak(400, 'invalid_content')); } }); q.on('error', tidak); q.on('aborted', () => tidak(new Tolak(400, 'terputus'))); });
+function mentah(q, batas, jenis) {
+  if (String(q.headers['content-type'] || '').split(';')[0].trim().toLowerCase() != jenis) throw new Tolak(415, 'jenis_isi'); if (Number(q.headers['content-length']) > batas) throw new Tolak(413, 'too_large');
+  return new Promise((ya, tidak) => { const P = []; let n = 0; q.on('data', d => { n += d.length; if (n > batas) { P.length = 0; return tidak(new Tolak(413, 'too_large')); } P.push(d); }); q.on('end', () => ya(Buffer.concat(P))); q.on('error', tidak); q.on('aborted', () => tidak(new Tolak(400, 'terputus'))); });
 }
+async function baca(q, batas) { const b = await mentah(q, batas, 'application/json'); let d; try { d = JSON.parse(b.toString('utf8')); } catch {} if (!d || typeof d != 'object') throw new Tolak(400, 'invalid_content'); return d; }
 // sisa kiriman dibaca sampai habis tanpa disimpan, baru dijawab. Kalau dijawab duluan, sambungannya putus di tengah dan nginx membalas 502, bukan alasan aslinya
 const buang = q => q.complete || q.destroyed ? null : new Promise(ya => { const t = setTimeout(() => q.destroy(), 60e3); for (const k of ['end', 'close', 'error']) q.once(k, () => { clearTimeout(t); ya(); }); q.removeAllListeners('data'); q.resume(); });
 function jawab(r, status, isi, kepala = {}) { const t = JSON.stringify(isi); r.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(t), 'cache-control': 'no-store', ...kepala }); r.end(t); }
@@ -53,9 +54,12 @@ const ALUR = {
     const token = randomBytes(32).toString('base64url'), kini = Date.now(); sesi.set(sidikToken(token), { dibuat: kini, terakhir: kini, admin: admin.sidik }); catat('masuk', { ip: siapa }); jawab(r, 200, { masuk: true }, { 'set-cookie': kuki(token, UMUR / 1000) });
   },
   'POST /api/keluar': async (q, r) => { const t = tokenDari(q); if (t && sesi.delete(sidikToken(t))) catat('keluar', { ip: ip(q) }); jawab(r, 200, { masuk: false }, { 'set-cookie': kuki('', 0) }); },
+  'POST /api/foto': async (q, r) => { // satu foto terkunci per permintaan, isinya mentah
+    if (!sesiDari(q, await bacaAdmin())) throw new Tolak(401, 'sesi'); await titip(q.headers['x-berkas'], await mentah(q, BATAS_FOTO, 'application/octet-stream')); jawab(r, 200, { diterima: true });
+  },
   'POST /api/simpan': async (q, r) => {
     if (!sesiDari(q, await bacaAdmin())) throw new Tolak(401, 'sesi'); // diperiksa sebelum isinya dibaca
-    const d = await baca(q, BATAS_KIRIM), h = await simpan(d.dasar, d.berkas); catat('simpan', { ip: ip(q), ditulis: h.ditulis, dihapus: h.dihapus }); jawab(r, 200, { versi: h.versi });
+    const d = await baca(q, BATAS_KIRIM), h = await simpan(d.dasar, d.berkas, d.titipan); catat('simpan', { ip: ip(q), ditulis: h.ditulis, dihapus: h.dihapus }); jawab(r, 200, { versi: h.versi });
   },
   'POST /api/balas': async (q, r) => { // satu-satunya yang boleh dipakai pengunjung: harus membawa bukti dari passcode yang masih berlaku
     const d = await baca(q, 32 * 1024); try { await simpanBalasan(d); } catch (e) { if (e instanceof Tolak) catat('balasan_ditolak', { ip: ip(q), kode: e.kode }); throw e; } catat('balasan', { ip: ip(q) }); jawab(r, 200, { terkirim: true });

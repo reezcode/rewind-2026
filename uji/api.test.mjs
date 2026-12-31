@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,6 +63,17 @@ test('simpan, tabrakan versi, hapus, dan batas ruang', async () => {
   assert.equal((await kirim(v, { 'pesan.json': pesan() })).s, 409); assert.equal((await kirim('x', { [p]: null })).s, 400);
   const besar = B(5.9e6); assert.equal((await kirim(a.d.versi, { 'album/besar0001.txt': besar })).s, 200); const penuh = await kirim(a.d.versi, { 'album/besar0002.txt': besar }); assert.equal(penuh.s, 413); assert.equal(penuh.d.kode, 'penuh'); assert.ok(!existsSync(join(DATA, 'isi/album/besar0002.txt')));
   assert.equal((await kirim(a.d.versi, { [p]: null, 'album/besar0001.txt': null })).s, 200); assert.equal(readdirSync(join(DATA, 'isi/album')).length, 0); assert.equal(readdirSync(join(DATA, 'isi/.sementara')).length, 0);
+});
+test('foto dikirim satu per satu: baru jadi bagian kartu setelah disebut waktu menyimpan', async () => {
+  const { kuki: cookie } = await masuk(), isi = randomBytes(5000), P = n => `album/titip${n}xyz.txt`, T = join(DATA, 'isi/.titipan'), A = join(DATA, 'isi/album'), titip = (berkas, b = isi, k = {}) => minta('POST', '/api/foto', b, { cookie, 'content-type': 'application/octet-stream', 'x-berkas': berkas, ...k }), simpan = async (titipan, berkas = { 'pesan.json': pesan() }) => minta('POST', '/api/simpan', { dasar: await versi(), berkas, titipan }, { cookie });
+  assert.equal((await titip(P(1), isi, { cookie: '' })).s, 401); assert.equal((await titip(P(1), isi, { origin: 'https://jahat.contoh' })).s, 403); assert.equal((await titip(P(1), isi, { 'content-type': 'application/json' })).s, 415);
+  for (const p of ['../pesan.json', 'album/../../x.txt', 'pesan.json', 'album/a.txt', '']) assert.equal((await titip(p)).s, 400, p); assert.equal((await titip(P(1), Buffer.alloc(10))).s, 400); assert.equal((await titip(P(1), Buffer.alloc(6 * 1024 * 1024 + 1))).s, 413); assert.equal(readdirSync(T).length, 0);
+  for (const s of await Promise.all([1, 2, 3].map(n => titip(P(n))))) assert.equal(s.s, 200); assert.equal((await titip(P(1))).s, 200); assert.equal(readdirSync(T).length, 3); assert.equal(readdirSync(A).length, 0); assert.equal(statSync(T).mode & 0o777, 0o700);
+  const v = await versi(); for (const t of [['../pesan.json'], 'album', null, [1]]) assert.equal((await simpan(t)).s, 400); const hilang = await simpan([P(1), P(9)]); assert.equal(hilang.s, 409); assert.equal(hilang.d.kode, 'titipan'); assert.equal(await versi(), v); assert.equal(readdirSync(A).length, 0);
+  assert.equal((await simpan([P(1), P(2)])).s, 200); assert.equal(readFileSync(join(DATA, 'isi', P(1)), 'utf8'), isi.toString('base64')); assert.equal(statSync(join(DATA, 'isi', P(1))).mode & 0o777, 0o644); assert.deepEqual(readdirSync(T), ['titip3xyz.txt']); assert.equal((await simpan([P(1)])).s, 200); // disebut lagi: tidak apa-apa
+  const tua = Date.now() / 1000 - 13 * 3600; utimesSync(join(T, 'titip3xyz.txt'), tua, tua); assert.equal((await simpan([P(3)])).s, 409); assert.equal(readdirSync(T).length, 0); // ditinggal lebih dari 12 jam: dibuang
+  const besar = randomBytes(5.5e6); assert.equal((await titip(P(4), besar)).s, 200); const penuh = await titip(P(5), besar); assert.equal(penuh.s, 413); assert.equal(penuh.d.kode, 'penuh'); // yang belum disimpan ikut dihitung
+  assert.equal((await simpan([P(4)], { 'pesan.json': pesan(), [P(1)]: null, [P(2)]: null })).s, 200); assert.deepEqual(readdirSync(A), ['titip4xyz.txt']); assert.equal((await simpan([], { [P(4)]: null })).s, 200); assert.equal(readdirSync(A).length, 0);
 });
 test('kiriman raksasa diputus', async () => { const { kuki: cookie } = await masuk(); const r = await minta('POST', '/api/simpan', Buffer.alloc(17 * 1024 * 1024, 65), { cookie }).catch(e => ({ s: e.code })); assert.ok([413, 'ECONNRESET', 'EPIPE'].includes(r.s), String(r.s)); assert.equal((await minta('POST', '/api/masuk', 'x'.repeat(5000))).s, 413); assert.equal((await minta('POST', '/api/simpan', Buffer.alloc(9e6, 65))).s, 401); });
 test('menebak kunci: lima kali salah lalu harus menunggu, tanpa mengganggu orang lain', async () => {

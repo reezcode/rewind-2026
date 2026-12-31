@@ -148,12 +148,17 @@ const KELOLA = (() => {
     const w = g.width || g.naturalWidth, h = g.height || g.naturalHeight, k = Math.min(1, sisi / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(g, 0, 0, c.width, c.height);
     const b = await new Promise(r => c.toBlob(r, 'image/jpeg', mutu)), o = { u: new Uint8Array(await b.arrayBuffer()), l: c.width, h: c.height }; c.width = c.height = 1; return o;
   }
+  /* server sendiri: tiap foto dikirim di belakang begitu siap, jadi waktu Simpan ditekan tinggal sisanya. f.titip = { k: kunci album waktu dikunci, p: janji, ada: sudah sampai } */
+  function titipkan(a, f) {
+    if (f.titip && f.titip.k == a.kunci) return f.titip.p; const t = f.titip = { k: a.kunci, ada: false };
+    t.p = rumah.titip(f.b, () => { const d = isiAlbum.get(a.id); return d && d.foto.includes(f) && f.titip == t ? KUNCI.kunciMentah(t.k, f.b, ALBUM.simpanan.get(f.b)) : null; }).then(() => { t.ada = true; }); t.p.catch(() => { if (f.titip == t) f.titip = null; }); return t.p; // gagal: dikirim lagi waktu Simpan ditekan
+  }
   async function terima(berkas) {
     const F = [...berkas].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|heic|heif|avif)$/i.test(f.name)).sort((a, b) => a.lastModified - b.lastModified), a = album; if (!F.length) return kabar('Pilih berkas foto, ya.', 'err'); if (sibuk) return;
     sibuk = true; const gagal = []; try { const d = await muatIsi(a);
       for (const [i, f] of F.entries()) {
         kabar(`Menyiapkan foto ${i + 1} dari ${F.length}…`);
-        try { const g = await gambarDari(f), b = await kecilkan(g, SISI, .84), t = await kecilkan(g, MINI, .74), p = jalurBaru(); g.close && g.close(); ALBUM.simpanan.set(p, b.u); d.foto.push({ b: p, t: KUNCI.keTeks(t.u), l: b.l, h: b.h, k: '', baru: true }); d.kotor = true; ubah(); if (album == a && !$('ka').hidden) gambarFoto(true); } catch { gagal.push(f.name); }
+        try { const g = await gambarDari(f), b = await kecilkan(g, SISI, .84), t = await kecilkan(g, MINI, .74), p = jalurBaru(); g.close && g.close(); ALBUM.simpanan.set(p, b.u); const o = { b: p, t: KUNCI.keTeks(t.u), l: b.l, h: b.h, k: '', baru: true }; d.foto.push(o); d.kotor = true; if (rumah) titipkan(a, o); ubah(); if (album == a && !$('ka').hidden) gambarFoto(true); } catch { gagal.push(f.name); }
       }
       const n = F.length - gagal.length; kabar(gagal.length ? `${n ? n + ' foto masuk. ' : ''}Yang ini tidak bisa dibaca browser: ${deret(gagal, 3)}. Coba simpan dulu sebagai JPG.` : `${n} foto masuk. Tekan Selesai, lalu Simpan.`, gagal.length ? 'err' : 'ok');
     } catch { kabar('Isi album ini gagal dimuat, jadi fotonya belum bisa ditambah.', 'err'); } finally { sibuk = false; }
@@ -172,21 +177,21 @@ const KELOLA = (() => {
 
   /* ---- simpan: kunci semuanya di sini, lalu terbitkan berkasnya sekaligus ---- */
   async function rakit(lapor) { // hasil: berkas foto baru, dan berkas penutup yang membuat semuanya berlaku
-    HAK.bersihkan(kerja); const foto = [], akhir = {}; let n = 0; const T = [];
+    HAK.bersihkan(kerja); const foto = [], titip = [], akhir = {}; let n = 0; const T = [];
     for (const a of kerja.album) {
       const cabut = HAK.dicabut(kerja, a); if (cabut) { // ada yang aksesnya dicabut: kunci album diganti dan semua fotonya dikunci ulang, jadi kunci lama tidak berguna lagi
-        const d = await muatIsi(a); let i = 0; for (const f of d.foto) { i++; if (f.baru) continue; lapor(`Mengunci ulang album ${a.judul}, foto ${i} dari ${d.foto.length}…`); const u = await ALBUM.ambil(a.kunci, f.b), p = jalurBaru(); hapus.add(f.b); ALBUM.simpanan.set(p, u); f.b = p; f.baru = true; } a.kunci = KUNCI.kunciBaru(); d.kotor = true;
+        const d = await muatIsi(a); let i = 0; for (const f of d.foto) { i++; if (f.titip) { const p = jalurBaru(); ALBUM.simpanan.set(p, ALBUM.simpanan.get(f.b)); ALBUM.simpanan.delete(f.b); f.b = p; f.titip = null; } if (f.baru) continue; lapor(`Mengunci ulang album ${a.judul}, foto ${i} dari ${d.foto.length}…`); const u = await ALBUM.ambil(a.kunci, f.b), p = jalurBaru(); hapus.add(f.b); ALBUM.simpanan.set(p, u); f.b = p; f.baru = true; } a.kunci = KUNCI.kunciBaru(); d.kotor = true;
       }
       a.pemegang = HAK.kode(kerja, a); const d = isiAlbum.get(a.id); if (d) T.push([a, d]);
     }
     const jml = T.reduce((s, [, d]) => s + d.foto.filter(f => f.baru).length, 0);
     for (const [a, d] of T) {
-      for (const f of d.foto) if (f.baru) { lapor(`Mengunci foto ${++n} dari ${jml}…`); foto.push([f.b, await KUNCI.kunciBerkas(a.kunci, f.b, ALBUM.simpanan.get(f.b)), f]); }
+      for (const f of d.foto) if (f.baru) { if (rumah) { const p = titipkan(a, f); p.catch(() => {}); titip.push([f, p]); continue; } lapor(`Mengunci foto ${++n} dari ${jml}…`); foto.push([f.b, await KUNCI.kunciBerkas(a.kunci, f.b, ALBUM.simpanan.get(f.b)), f]); }
       if (d.kotor) { if (a.berkas) hapus.add(a.berkas); a.berkas = jalurBaru(); const isi = KUNCI.enc(JSON.stringify({ judul: a.judul, ket: a.ket || '', foto: d.foto.map(({ b, t, l, h, k }) => ({ b, t, l, h, k })) })); ALBUM.simpanan.set(a.berkas, isi); akhir[a.berkas] = await KUNCI.kunciBerkas(a.kunci, a.berkas, isi); }
       a.foto = d.foto.map(f => f.b);
     }
     const baru = await KUNCI.susun(kerja, kunciP, SURAT.berkas && SURAT.berkas.garam, (i, m) => lapor(`Mengunci surat ${i} dari ${m}…`));
-    return { foto, akhir, baru };
+    return { foto, titip, akhir, baru };
   }
   const BATAS = 9e6; // sekali kirim sekitar 9 MB; kalau ditolak karena terlalu besar, kirimannya dibelah dua
   async function kirim(a, D) { try { await a.publish(Object.fromEntries(D.map(([p, t]) => [p, t]))); for (const [p, , f] of D) { f.baru = false; terbit.add(p); } } catch (e) { if (e && e.code == 'too_large' && D.length > 1) { const m = D.length >> 1; await kirim(a, D.slice(0, m)); return kirim(a, D.slice(m)); } throw e; } }
@@ -199,8 +204,9 @@ const KELOLA = (() => {
       const a = rumah ? rumah : window.claude && claude.use ? await Promise.race([claude.use('artifact'), new Promise(r => setTimeout(r, 9000, null))]) : null; if (!a) throw { code: 'capability_disabled' };
       let D = [], uk = 0, n = 0; const kloter = async () => { if (!D.length) return; kabar(`Menyimpan foto ${n + 1} sampai ${n + D.length} dari ${R.foto.length}…`); await kirim(a, D); n += D.length; D = []; uk = 0; };
       for (const f of R.foto) { if (D.length && uk + f[1].length > BATAS) await kloter(); D.push(f); uk += f[1].length; } await kloter();
-      kabar('Menyimpan…'); await a.publish({ ...tutup, ...Object.fromEntries(buang.map(p => [p, null])) });
-    } catch (e) { kode = e && e.code || 'upstream_error'; }
+      const m = R.titip.length, sampai = () => { const s = R.titip.filter(([f]) => f.titip && f.titip.ada).length; if (s < m) kabar(`Mengirim foto, ${s} dari ${m} sudah sampai…`); }; sampai(); await Promise.all(R.titip.map(([, p]) => p.then(sampai)));
+      kabar('Menyimpan…'); await a.publish({ ...tutup, ...Object.fromEntries(buang.map(p => [p, null])) }, ...(rumah ? [R.titip.map(([f]) => f.b)] : [])); for (const [f] of R.titip) { f.titip = null; terbit.add(f.b); }
+    } catch (e) { kode = e && e.code || 'upstream_error'; if (kode == 'titipan') for (const [f] of R.titip) f.titip = null; }
     kunciTombol(false);
     if (!kode) { SURAT.berkas = R.baru; for (const p of buang) terbit.delete(p); for (const p in R.akhir) terbit.add(p); hapus.clear(); for (const d of isiAlbum.values()) { d.kotor = false; for (const f of d.foto) f.baru = false; } belum = false; daftar(); return kabar('Tersimpan. Coba satu passcode dulu sebelum dikirim ke orangnya.', 'ok'); }
     if (kode == 'conflict') { SURAT.berkas = null; return kabar('Kartu ini baru saja diperbarui dari tempat lain. Muat ulang halamannya, lalu ulangi perubahanmu.', 'err'); }

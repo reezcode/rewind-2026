@@ -353,7 +353,7 @@ function mulai(renderer) {
     if (ucap.t > 0 || !$('kata').hidden) { ucap.t -= dt; const e = $('kata'), ada = ucap.t > 0 && ucap.k && cur.oren && cur.oren.kucing == ucap.k; if (ada) { cam.updateMatrixWorld(); ucap.k.getWorldPosition(V); V.y += .36 * ucap.k.scale.y; V.project(cam); e.hidden = false; const w = e.offsetWidth / 2 + 10, L = clamp((V.x + 1) / 2 * vw, w, vw - w), T = Math.max(e.offsetHeight + 12, (1 - V.y) / 2 * vh - 4); e.style.transform = `translate(${L}px,${T}px) translate(-50%,-100%)`; e.style.opacity = clamp(ucap.t * 4); } else { e.hidden = true; ucap.k = null; } } SND.pandang(yaw, 1 - zoom);
     // antrean lukis: bulan ini didahulukan, tetangganya dicicil saat buku diam
     if (renderer.info.programs && renderer.info.programs.length != nProg) { awetkan(); nProg = renderer.info.programs.length; }
-    if (!hangat && K.kosong && !K.jalan) hangatkan(); KANTOR.kirim(berikut); const mine = queue.some(j => j.s == cur);
+    if (!hangat && K.kosong && !K.jalan) hangatkan(); KANTOR.ambilAlih(9000); KANTOR.kirim(berikut); const mine = queue.some(j => j.s == cur);
     if (mine) { if (!(nav && nav.hold > 0) || !cur.art) pasangJadi(j => j.s == cur, 5); } else if (queue.length) { if (!nav && !K.jalan && cur.mode != 'buka' && ++sela3 % 3 == 0) pasangJadi(() => true, 0); }
     else if (!nav && cur.mode != 'buka' && cur.ready && (page || K.kosong) && !K.jalan) { for (const n of page ? [sebelah(1), sebelah(-1)] : K.sibuk ? [] : [K.dekatT ? K.fokus : 1]) if (n >= 0 && n <= LAST && !scenes.has(n)) { make(n); break; } } buang();
     // bayangan hanya dihitung ulang tiap bingkai saat ada yang bergerak; waktu diam cukup tiap tiga bingkai

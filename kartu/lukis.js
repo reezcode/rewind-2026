@@ -51,21 +51,22 @@ const LUKIS = {
 /* ================= hanya di halaman utama ================= */
 const KANTOR = !LAYAR ? null : (() => {
   const KECIL = Math.min(screen.width, screen.height) < 700, QK = KECIL ? .44 : Math.max(.42, Math.min(.72, innerWidth / 1440 * .34 * Math.min(devicePixelRatio, 2))); // resolusi potongan mengikuti layar
-  const orang = [], jalan = new Map(), awal = new Map(); let id = 0, hidup = false, dekat = 0;
+  const orang = [], jalan = new Map(), awal = new Map(); let id = 0, cekTadi = 0, hidup = false, dekat = 0;
   const peta = a => { const e = cvs(Math.min(160, a.width), Math.min(160, a.width) * a.height / a.width, 1), x = e.getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0, e.width, e.height); const d = x.getImageData(0, 0, e.width, e.height), o = { width: d.width, height: d.height, data: new Uint8Array(d.width * d.height) }; for (let i = 0; i < o.data.length; i++) o.data[i] = d.data[i * 4 + 3]; return o; }; // peta kecil untuk sentuhan
   const sendiri = j => { const r = LUKIS[j.j](j.a), g = e => e && { kanvas: e, w: e.width, h: e.height, u: [0, 1, 0, 1] }; return { ...r, cv: r.utuh && !r.peta ? null : peta(r.a), a: g(r.a), ed: g(r.ed) }; };
   const bubar = () => { if (!hidup) return; hidup = false; for (const o of orang) o.w.terminate(); orang.length = 0; for (const j of jalan.values()) j.st = 0; jalan.clear(); }; // pelukis gagal: semua pekerjaannya kembali ke halaman utama
-  const terima = (o, d) => { if (d.siap) { o.siap = true; return; } o.n--; const j = jalan.get(d.id); jalan.delete(d.id); if (!j) return; if (d.r) { j.r = d.r; j.st = 2; } else { j.st = 0; j.utama = true; } if (j.kabar) j.kabar(); };
+  const pecat = o => { o.w.terminate(); orang.splice(orang.indexOf(o), 1); for (const [k, j] of jalan) if (j.o == o) { jalan.delete(k); j.st = 0; j.utama = true; } if (!orang.length) hidup = false; }; // satu pelukis mati diam-diam: pekerjaannya diselesaikan halaman utama, sisanya dibagi ke pelukis lain
+  const terima = (o, d) => { o.diam = 0; if (d.siap) { o.siap = true; return; } o.n--; const j = jalan.get(d.id); jalan.delete(d.id); if (!j) return; if (d.r) { j.r = d.r; j.st = 2; } else { j.st = 0; j.utama = true; } if (j.kabar) j.kabar(); };
   const aturan = () => { const o = []; try { for (const s of document.styleSheets) if (/fonts\.googleapis|\/huruf\.css/.test(s.href || '')) for (const r of s.cssRules) if (r.type == 5) { const g = k => r.style.getPropertyValue(k), u = g('unicode-range'); if (!u || /U\+0(000)?-/i.test(u)) o.push([g('font-family').replace(/["']/g, ''), (g('src').match(/url\(["']?([^"')]+)/) || [])[1], { weight: g('font-weight') || '400', style: g('font-style') || 'normal' }]); } } catch {} return o.filter(x => x[1] && /Jakarta|Serif/.test(x[0])); };
   try {
     if (typeof Worker == 'function' && typeof OffscreenCanvas == 'function') {
       const n = Math.max(1, Math.min(KECIL ? 2 : 3, (navigator.hardwareConcurrency || 2) - 1)); hidup = true;
-      for (let i = 0; i < n; i++) { const o = { w: new Worker('pelukis.js'), n: 0, siap: false }; o.w.onmessage = e => terima(o, e.data); o.w.onerror = e => { e.preventDefault && e.preventDefault(); bubar(); }; orang.push(o); }
+      for (let i = 0; i < n; i++) { const o = { w: new Worker('pelukis.js'), n: 0, siap: false, diam: 0 }; o.w.onmessage = e => terima(o, e.data); o.w.onerror = e => { e.preventDefault && e.preventDefault(); bubar(); }; orang.push(o); }
       setTimeout(() => { if (!orang.every(o => o.siap)) bubar(); }, 8000);
       const kirimHuruf = () => { const a = aturan(); for (const o of orang) o.w.postMessage({ huruf: a }); }, l = document.querySelector('link[href*="fonts.googleapis"][rel=stylesheet],link[href^="huruf.css"]'); if (!l || l.sheet) kirimHuruf(); else { l.addEventListener('load', kirimHuruf); l.addEventListener('error', kirimHuruf); }
     }
   } catch { hidup = false; orang.length = 0; }
-  const suruh = j => { const o = orang.reduce((a, b) => b.n < a.n ? b : a); o.n++; j.st = 1; j.sejak = performance.now(); j.id = ++id; jalan.set(j.id, j); o.w.postMessage({ id: j.id, j: j.j, a: j.a }); };
+  const suruh = j => { const o = orang.reduce((a, b) => b.n < a.n ? b : a); o.n++; j.st = 1; j.o = o; j.id = ++id; jalan.set(j.id, j); o.w.postMessage({ id: j.id, j: j.j, a: j.a }); };
   const api = {
     KECIL, QK, sendiri, get hidup() { return hidup; }, get longgar() { return hidup && orang.some(o => o.n < 2); },
     // pekerjaan: { j: nama di LUKIS, a: argumen, f(hasil) }; st 0 = menunggu, 1 = sedang dilukis, 2 = jadi
@@ -73,7 +74,7 @@ const KANTOR = !LAYAR ? null : (() => {
     kirim(daftar) { while (this.longgar) { const j = daftar(); if (!j) return; suruh(j); } },
     tembus: (q, uv) => q.data[Math.min(q.height - 1, (1 - uv.y) * q.height | 0) * q.width + Math.min(q.width - 1, uv.x * q.width | 0)] > 120, // apakah titik ini kena gambarnya
     batal(j) { if (j.id) jalan.delete(j.id); },
-    ambilAlih(ms) { const t = performance.now(); for (const [k, j] of jalan) if (t - j.sejak > ms) { jalan.delete(k); j.st = 0; j.utama = true; } }, // pelukis yang diam terlalu lama: pekerjaannya diselesaikan halaman utama
+    ambilAlih(ms) { const t = performance.now(), d = Math.min(250, t - cekTadi); cekTadi = t; for (const o of [...orang]) if ((o.diam = o.n ? o.diam + d : 0) > ms) pecat(o); }, // pelukis yang punya pekerjaan tapi diam terlalu lama diberhentikan. Jedanya dibatasi, jadi waktu tab disembunyikan atau HP terkunci tidak ikut dihitung
     lebihAwal(j, a) { const b = { j, a, st: 0, r: null }; awal.set(j + JSON.stringify(a), b); if (hidup) suruh(b); },
   };
   // sampul dan pemandangannya mulai dilukis sekarang juga, sambil menunggu berkas 3D selesai diunduh

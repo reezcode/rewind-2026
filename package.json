@@ -1,0 +1,20 @@
+{
+  "name": "rewind-2026",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Rewind 2026 by Reez: kartu pop-up 3D dengan panel admin, siap dipasang di server sendiri",
+  "type": "module",
+  "engines": { "node": ">=26" },
+  "scripts": {
+    "build": "node bangun.mjs",
+    "test": "node --test uji/*.test.mjs"
+  },
+  "devDependencies": {
+    "@fontsource/geist-mono": "6.0.1",
+    "@fontsource/instrument-serif": "6.0.0",
+    "@fontsource/inter": "6.0.1",
+    "@fontsource/plus-jakarta-sans": "6.0.1",
+    "esbuild": "0.28.2",
+    "three": "0.188.0"
+  }
+}

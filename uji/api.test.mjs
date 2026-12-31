@@ -1,0 +1,77 @@
+/* Menguji API langsung, tanpa Docker. Jalankan: npm test */
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import vm from 'node:vm';
+import { bukaBrankas, bukti } from '../api/turunan.mjs';
+
+const SINI = import.meta.dirname, UTAMA = join(SINI, '../api/utama.mjs'), DATA = mkdtempSync(join(tmpdir(), 'rewind-')), PORT = 18081, KUNCI_P = 'kunci-uji-yang-panjang-sekali', KARTU = existsSync(join(SINI, '../kartu/kunci.js')) ? join(SINI, '../kartu/kunci.js') : join(SINI, '../../kunci.js');
+const env = { ...process.env, DATA, PORT_API: String(PORT), BATAS_MB: '10' }, perintah = (nama, masukan) => spawnSync(process.execPath, [UTAMA, nama], { env, input: masukan, encoding: 'utf8' });
+let S, ipKe = 0; const ipBaru = () => `198.51.100.${++ipKe}`;
+const minta = (cara, jalur, isi, kepala = {}) => new Promise((ya, tidak) => { // http biasa, supaya semua header bisa dipalsukan seperti penyerang
+  const b = isi === undefined ? null : typeof isi == 'string' || Buffer.isBuffer(isi) ? isi : JSON.stringify(isi), q = request({ host: '127.0.0.1', port: PORT, method: cara, path: jalur, headers: { host: 'kartu.contoh', ...(b === null ? {} : { origin: 'https://kartu.contoh', 'content-type': 'application/json', 'content-length': Buffer.byteLength(b) }), 'x-real-ip': '203.0.113.9', ...kepala } }, r => { let t = ''; r.on('data', d => t += d); r.on('end', () => { let d = {}; try { d = JSON.parse(t); } catch {} ya({ s: r.statusCode, d, h: r.headers, t }); }); }); q.on('error', tidak); if (b !== null) q.write(b); q.end(); });
+const status = async () => (await minta('GET', '/api/status')).d;
+async function masuk(k = KUNCI_P, ip = ipBaru()) { const a = await status(), r = await minta('POST', '/api/masuk', { bukti: bukti(k, a.garam, a.putaran) }, { 'x-real-ip': ip }); return { r, kuki: String(r.h['set-cookie'] || '').split(';')[0] }; }
+const sidik = async t => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('hex'), PESAN = join(DATA, 'isi/pesan.json'), versi = () => sidik(readFileSync(PESAN, 'utf8'));
+const B = n => randomBytes(n).toString('base64'), foto = () => B(600), pesan = (ubah = {}) => JSON.stringify({ v: 1, garam: B(16), putaran: 600000, surat: [{ t: B(12), iv: B(12), ct: B(1040) }], brankas: { garam: B(16), iv: B(12), ct: B(1040) }, ...ubah });
+const ambilKunci = () => { const x = vm.createContext({ crypto, TextEncoder, TextDecoder, btoa, atob, Uint8Array, Map, Set, JSON, Math, Promise }); vm.runInContext(readFileSync(KARTU, 'utf8') + ';this.KUNCI=KUNCI', x); return x.KUNCI; };
+
+before(async () => {
+  assert.equal(perintah('atur-kunci', 'pendek\n').status, 1); assert.equal(perintah('atur-kunci', 'aaaaaaaaaaaaaaaaaaaa\n').status, 1); assert.equal(perintah('atur-kunci', `${KUNCI_P}\nbeda-dari-yang-tadi\n`).status, 1);
+  const r = perintah('atur-kunci', `${KUNCI_P}\n${KUNCI_P}\n`); assert.equal(r.status, 0, r.stderr); S = spawn(process.execPath, [UTAMA], { env, stdio: ['ignore', 'pipe', 'inherit'] }); S.log = ''; await new Promise(ya => S.stdout.on('data', d => { S.log += d; if (/"siap"/.test(S.log)) ya(); }));
+});
+after(() => S.kill());
+
+test('kunci pemilik tidak tersimpan di server, dan berkasnya cuma bisa dibaca pemilik proses', () => {
+  const f = join(DATA, 'rahasia/admin.json'); assert.ok(!readFileSync(f, 'utf8').includes(KUNCI_P)); assert.equal(statSync(f).mode & 0o777, 0o600); assert.equal(perintah('atur-kunci', `${KUNCI_P}\n${KUNCI_P}\n`).status, 1);
+});
+test('turunan kunci di server sama persis dengan yang di browser', async () => {
+  const K = ambilKunci(), g = B(16); assert.equal(await K.bukti(KUNCI_P, g, 600000), bukti(KUNCI_P, g, 600000));
+  const p = await K.susun({ surat: [{ id: 'a', nama: 'Uji', kode: 'kopi-senja-rinai-1234', pesan: 'Halo' }], grup: [], album: [], balas: { jenis: 'wa', ke: '' } }, KUNCI_P, null); const isi = bukaBrankas(p.brankas, p.putaran, KUNCI_P); assert.equal(isi.surat[0].nama, 'Uji'); assert.equal(bukaBrankas(p.brankas, p.putaran, bukti(KUNCI_P, p.brankas.garam)), null);
+});
+test('tanpa masuk tidak bisa menyimpan', async () => {
+  const v = await versi(); for (const c of [{}, { cookie: '__Host-rewind=' + 'A'.repeat(43) }, { cookie: '__Host-rewind=../../x' }]) { const r = await minta('POST', '/api/simpan', { dasar: v, berkas: { 'pesan.json': pesan() } }, c); assert.equal(r.s, 401); } assert.equal(await versi(), v);
+});
+test('kuki sesi: HttpOnly, Secure, SameSite=Strict, awalan __Host-, dan tokennya selalu baru', async () => {
+  const a = await masuk(), b = await masuk(); assert.equal(a.r.s, 200); const c = a.r.h['set-cookie'][0]; for (const x of ['__Host-rewind=', 'HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/']) assert.ok(c.includes(x), x); assert.ok(!/Domain=/i.test(c)); assert.notEqual(a.kuki, b.kuki); assert.equal(a.r.h['cache-control'], 'no-store');
+});
+test('permintaan dari situs lain ditolak (CSRF)', async () => {
+  const { kuki: cookie } = await masuk(), v = await versi(), isi = { dasar: v, berkas: { 'pesan.json': pesan() } };
+  for (const k of [{ origin: 'https://jahat.contoh' }, { origin: 'null' }, { origin: '' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }]) assert.equal((await minta('POST', '/api/simpan', isi, { cookie, ...k })).s, 403, JSON.stringify(k));
+  assert.equal((await minta('POST', '/api/simpan', isi, { cookie, 'content-type': 'text/plain' })).s, 415); assert.equal(await versi(), v);
+});
+test('jalur berkas tidak bisa keluar dari foldernya', async () => {
+  const { kuki: cookie } = await masuk(), v = await versi();
+  for (const p of ['../rahasia/admin.json', 'album/../../rahasia/admin.json', '/etc/passwd', 'album/..txt', 'album/abc.txt', 'album/abcdefgh.html', 'album/abcdefgh.txt\u0000.js', 'album\\abcdefgh.txt', 'album/abcdefgh.txt/', 'album/%2e%2e%2fabcdefgh.txt', 'index.html', '__proto__', '.sementara/abcdefgh.txt', 'album/abcdefgh.txt\n']) for (const t of [foto(), null]) { const r = await minta('POST', '/api/simpan', `{"dasar":"${v}","berkas":{${JSON.stringify(p)}:${JSON.stringify(t)}}}`, { cookie }); assert.equal(r.s, 400, JSON.stringify(p)); }
+  assert.ok(existsSync(join(DATA, 'rahasia/admin.json'))); assert.equal(readdirSync(join(DATA, 'isi/album')).length, 0);
+});
+test('isi yang bentuknya salah ditolak, dan pesan.json tidak bisa dihapus', async () => {
+  const { kuki: cookie } = await masuk(), v = await versi(), coba = async berkas => (await minta('POST', '/api/simpan', { dasar: v, berkas }, { cookie })).s;
+  for (const x of [null, '', '{}', '[]', 'bukan json', pesan({ putaran: 1 }), pesan({ v: 2 }), pesan({ brankas: null }), pesan({ tambahan: '<script>' }), pesan({ garam: '<img src=x>' }), pesan({ surat: [{ t: B(12), iv: B(12), ct: '<script>alert(1)</script>' }] }), pesan({ surat: 'x' })]) assert.equal(await coba({ 'pesan.json': x }), 400, String(x).slice(0, 60));
+  for (const x of ['<script>alert(1)</script>', 'AAAA', 5, {}, [], 'A'.repeat(41)]) assert.equal(await coba({ 'album/abcdefgh.txt': x }), 400); assert.equal(await coba({}), 400); assert.equal(await coba([]), 400); assert.equal((await minta('POST', '/api/simpan', '[1', { cookie })).s, 400); assert.equal(await versi(), v);
+});
+test('simpan, tabrakan versi, hapus, dan batas ruang', async () => {
+  const { kuki: cookie } = await masuk(), v = await versi(), p = 'album/' + 'Abcd1234' + '.txt', kirim = (dasar, berkas) => minta('POST', '/api/simpan', { dasar, berkas }, { cookie });
+  const a = await kirim(v, { [p]: foto(), 'pesan.json': pesan() }); assert.equal(a.s, 200); assert.equal(a.d.versi, await versi()); assert.ok(existsSync(join(DATA, 'isi', p))); assert.equal(statSync(join(DATA, 'isi', p)).mode & 0o777, 0o644);
+  assert.equal((await kirim(v, { 'pesan.json': pesan() })).s, 409); assert.equal((await kirim('x', { [p]: null })).s, 400);
+  const besar = B(5.9e6); assert.equal((await kirim(a.d.versi, { 'album/besar0001.txt': besar })).s, 200); const penuh = await kirim(a.d.versi, { 'album/besar0002.txt': besar }); assert.equal(penuh.s, 413); assert.equal(penuh.d.kode, 'penuh'); assert.ok(!existsSync(join(DATA, 'isi/album/besar0002.txt')));
+  assert.equal((await kirim(a.d.versi, { [p]: null, 'album/besar0001.txt': null })).s, 200); assert.equal(readdirSync(join(DATA, 'isi/album')).length, 0); assert.equal(readdirSync(join(DATA, 'isi/.sementara')).length, 0);
+});
+test('kiriman raksasa diputus', async () => { const { kuki: cookie } = await masuk(); const r = await minta('POST', '/api/simpan', Buffer.alloc(17 * 1024 * 1024, 65), { cookie }).catch(e => ({ s: e.code })); assert.ok([413, 'ECONNRESET', 'EPIPE'].includes(r.s), String(r.s)); assert.equal((await minta('POST', '/api/masuk', 'x'.repeat(5000))).s, 413); assert.equal((await minta('POST', '/api/simpan', Buffer.alloc(9e6, 65))).s, 401); });
+test('menebak kunci: lima kali salah lalu harus menunggu, tanpa mengganggu orang lain', async () => {
+  const ip = ipBaru(); for (let i = 0; i < 5; i++) assert.equal((await masuk('salah-terus-tapi-panjang', ip)).r.s, 401); const t = await masuk(KUNCI_P, ip); assert.equal(t.r.s, 429); assert.ok(+t.r.h['retry-after'] > 0); assert.equal((await masuk()).r.s, 200); assert.match(S.log, /"masuk_gagal"/); assert.ok(!S.log.includes(KUNCI_P));
+});
+test('alamat dan cara yang tidak dikenal tidak dijawab, dan galat tidak membocorkan rincian', async () => {
+  for (const [c, j] of [['GET', '/'], ['GET', '/api/masuk'], ['PUT', '/api/simpan'], ['GET', '/api/simpan'], ['GET', '/api/status?x=1'], ['GET', '/api/../data/rahasia/admin.json'], ['DELETE', '/api/status']]) { const r = await minta(c, j); assert.equal(r.s, 404, c + j); assert.equal(r.t, '{"kode":"tidak_ada"}'); }
+});
+test('keluar menghapus sesi, dan ganti kunci menggugurkan semua sesi', async () => {
+  const a = await masuk(), st = async cookie => (await minta('GET', '/api/status', undefined, { cookie })).d.masuk; assert.equal(await st(a.kuki), true); await minta('POST', '/api/keluar', {}, { cookie: a.kuki }); assert.equal(await st(a.kuki), false);
+  const K = ambilKunci(), p = await K.susun({ surat: [{ id: 'a', nama: 'Uji', kode: 'kopi-senja-rinai-1234', pesan: 'Halo' }], grup: [], album: [], balas: { jenis: 'wa', ke: '' } }, KUNCI_P, null), b = await masuk(); assert.equal((await minta('POST', '/api/simpan', { dasar: await versi(), berkas: { 'pesan.json': JSON.stringify(p) } }, { cookie: b.kuki })).s, 200);
+  const baru = 'kunci-pengganti-yang-panjang'; assert.equal(perintah('ganti-kunci', `keliru-keliru-keliru\n${baru}\n${baru}\n`).status, 1); const g = perintah('ganti-kunci', `${KUNCI_P}\n${baru}\n${baru}\n`); assert.equal(g.status, 0, g.stderr); assert.equal(await st(b.kuki), false); assert.equal((await masuk()).r.s, 401); assert.equal((await masuk(baru)).r.s, 200);
+  const q = JSON.parse(readFileSync(PESAN, 'utf8')); assert.equal((await K.brankas(q, baru)).surat[0].nama, 'Uji'); assert.equal(await K.brankas(q, KUNCI_P), null); assert.equal((await K.surat(q, 'kopi-senja-rinai-1234')).pesan, 'Halo');
+});

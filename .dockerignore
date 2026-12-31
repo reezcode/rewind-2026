@@ -1,0 +1,12 @@
+*
+!package.json
+!package-lock.json
+!.npmrc
+!bangun.mjs
+!web
+!kartu
+!api
+!nginx
+**/.DS_Store
+**/*.md
+kartu/pesan.json

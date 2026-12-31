@@ -8,7 +8,8 @@ const KELOLA = (() => {
   const acakKode = () => { const r = crypto.getRandomValues(new Uint32Array(5)), k = [0, 1, 2, 3].map(i => KATA[r[i] % KATA.length]); return k.join('-') + '-' + String(r[4] % 10000).padStart(4, '0'); };
 
   const rumah = window.RUMAH || null; // ada kalau kartunya dipasang di server sendiri (lihat folder rumah)
-  let kait = {}, kerja = null, kunciP = '', belum = false, bagian = 'orang', sibuk = false;
+  let kait = {}, kerja = null, kunciP = '', belum = false, bagian = 'orang', sibuk = false, balasan = null, gagalMuat = false; // balasan: null = belum dimuat
+  const BAGIAN = rumah ? ['orang', 'grup', 'album', 'balasan'] : ['orang', 'grup', 'album']; // balasan butuh server sendiri
   const isiAlbum = new Map(); // id album → { foto: [{ b, t, l, h, k, baru }], kotor }; dimuat saat albumnya dibuka
   const hapus = new Set();    // berkas lama yang ikut dibuang saat menyimpan
   const terbit = new Set();   // berkas yang memang sudah ada di kartunya
@@ -32,17 +33,18 @@ const KELOLA = (() => {
     e.preventDefault(); const k = $('kuncip').value; if (k.length < 10) return kabar('Kuncinya minimal 10 karakter.', 'err'); if (rumah) { kabar('Dicek…'); $('ko').disabled = true; const g = await rumah.masuk(k); $('ko').disabled = false; if (g) return kabar(g, 'err'); } const b = SURAT.berkas, lama = b && b.brankas;
     if (rumah && !b) return kabar('Data kartunya gagal dimuat. Muat ulang halaman ini, lalu coba lagi.', 'err');
     if (lama) { kabar('Dibuka…'); const d = await KUNCI.brankas(b, k); if (!d) return kabar('Kuncinya belum cocok.', 'err'); kerja = HAK.lengkapi(d); } else kerja = HAK.lengkapi({});
-    for (const a of kerja.album) for (const b of [a.berkas, ...(a.foto || [])]) if (b) terbit.add(b); kunciP = k; kabar(''); daftar();
+    for (const a of kerja.album) for (const b of [a.berkas, ...(a.foto || [])]) if (b) terbit.add(b); kunciP = k; const pindah = rumah && !kerja.kotak; if (pindah) { kerja.kotak = await KUNCI.kotakBaru(); kerja.balas = { jenis: 'kartu', ke: '' }; } // kartu lama: balasannya dipindah dari WhatsApp ke sini
+    kabar(''); daftar(); if (pindah && kerja.surat.length) { ubah(); kabar('Balasan surat sekarang bisa masuk ke sini. Tekan Simpan sekali supaya berlaku.'); } if (rumah) muatBalasan();
   };
 
-  /* ---- tiga daftar ---- */
+  /* ---- daftar tiap bagian ---- */
   function daftar(v = bagian) {
-    bagian = v; layar('kd'); $('kt').textContent = 'Kelola kartu'; for (const x of ['orang', 'grup', 'album']) { $('b-' + x).setAttribute('aria-selected', x == v); $('b-' + x).tabIndex = x == v ? 0 : -1; $('p-' + x).hidden = x != v; }
-    $('kp').textContent = { orang: kerja.surat.length ? `${kerja.surat.length} orang. Tiap orang punya passcode sendiri, dan suratnya boleh kosong.` : 'Belum ada siapa-siapa. Tambah satu orang, nanti dia dapat passcode sendiri.', grup: 'Kumpulkan orang ke dalam grup, lalu tentukan grup mana yang boleh membuka album.', album: 'Foto dikunci di browser ini sebelum disimpan. Yang bisa membukanya cuma orang di grup yang kamu pilih. Buat yang lain, halaman Kenangan tidak muncul.' }[v];
-    ({ orang: daftarOrang, grup: daftarGrup, album: daftarAlbum })[v](); $('kbelum').hidden = !belum;
+    bagian = v; layar('kd'); $('kt').textContent = 'Kelola kartu'; for (const x of BAGIAN) { $('b-' + x).setAttribute('aria-selected', x == v); $('b-' + x).tabIndex = x == v ? 0 : -1; $('p-' + x).hidden = x != v; }
+    $('kp').textContent = { balasan: gagalMuat ? 'Balasannya gagal dimuat. Cek koneksimu, lalu buka lagi bagian ini.' : !balasan ? 'Memuat balasan…' : (balasan.length ? `${balasan.length} balasan, yang terbaru di atas. Cuma bisa dibuka pakai kunci pemilik.` : 'Belum ada balasan.') + (kerja.balas.jenis == 'kartu' ? '' : ' Balasan baru sekarang tidak masuk ke sini. Ubah tujuannya di bagian Orang.'), orang: kerja.surat.length ? `${kerja.surat.length} orang. Tiap orang punya passcode sendiri, dan suratnya boleh kosong.` : 'Belum ada siapa-siapa. Tambah satu orang, nanti dia dapat passcode sendiri.', grup: 'Kumpulkan orang ke dalam grup, lalu tentukan grup mana yang boleh membuka album.', album: 'Foto dikunci di browser ini sebelum disimpan. Yang bisa membukanya cuma orang di grup yang kamu pilih. Buat yang lain, halaman Kenangan tidak muncul.' }[v];
+    ({ orang: daftarOrang, grup: daftarGrup, album: daftarAlbum, balasan: daftarBalasan })[v](); $('kbelum').hidden = !belum;
   }
-  for (const x of ['orang', 'grup', 'album']) $('b-' + x).onclick = () => { kabar(''); daftar(x); };
-  $('ktab').addEventListener('keydown', e => { const A = ['orang', 'grup', 'album'], d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const n = A[(A.indexOf(bagian) + d + 3) % 3]; daftar(n); $('b-' + n).focus(); });
+  for (const x of BAGIAN) $('b-' + x).onclick = () => { kabar(''); daftar(x); if (x == 'balasan') muatBalasan(); };
+  $('ktab').addEventListener('keydown', e => { const A = BAGIAN, d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const n = A[(A.indexOf(bagian) + d + A.length) % A.length]; $('b-' + n).click(); $('b-' + n).focus(); });
   const baris = (judul, sub, aksi) => { const li = el('li'), a = el('div', '', 'kiri'), b = el('div', '', 'aksi'); a.append(el('h3', judul), ...sub); b.append(...aksi); li.append(a, b); return li; };
 
   function daftarOrang() {
@@ -69,10 +71,23 @@ const KELOLA = (() => {
       u.append(baris(a.judul, [el('p', `${n} foto`, 'sub'), sub], [tombol('Ubah', () => suntingAlbum(a)), ...(n ? [tombol('Lihat di kartu', () => lihatDiKartu(a))] : []), h]));
     });
   }
+  /* balasan surat: dibuka di browser ini. Pengirimnya dikenali dari id rahasia di suratnya, bukan dari nama yang ia tulis */
+  async function muatBalasan() {
+    try { const R = await rumah.balasan(); balasan = (await Promise.all(R.map(async e => { let d = null; try { d = await KUNCI.bukaSegel(kerja.kotak, e); } catch {} return { id: e.id, w: e.w, d }; }))).sort((a, b) => a.w < b.w ? 1 : -1); gagalMuat = false; } catch { gagalMuat = true; }
+    $('b-balasan').textContent = balasan && balasan.length ? `Balasan (${balasan.length})` : 'Balasan'; if (bagian == 'balasan' && !$('kd').hidden) daftar();
+  }
+  function daftarBalasan() {
+    const u = $('kbl'); u.textContent = '';
+    for (const x of balasan || []) {
+      const o = x.d && kerja.surat.find(s => s.id == x.d.dari), nama = o ? o.nama : x.d ? `${x.d.nama || 'Tanpa nama'} (sudah tidak ada di daftar)` : 'Tidak bisa dibuka', h = tombol('Hapus');
+      yakin(h, async () => { h.disabled = true; if (!await rumah.hapusBalasan(x.id)) { h.disabled = false; return kabar('Belum terhapus. Coba sebentar lagi.', 'err'); } balasan = balasan.filter(y => y != x); await muatBalasan(); kabar(`Balasan dari ${nama} dihapus.`); });
+      u.append(baris(nama, [el('p', new Date(x.w).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' }), 'sub'), el('p', x.d ? String(x.d.teks) : 'Dikunci dengan kunci yang lain.', 'isi-balasan')], [h]));
+    }
+  }
   const jumlah = a => { const d = isiAlbum.get(a.id); return d ? d.foto.length : (a.foto || []).length; };
 
-  const labelKe = () => { const j = $('jenis').value; $('kel').textContent = { wa: 'Nomor WhatsApp', tg: 'Username Telegram', email: 'Alamat email' }[j]; $('ke').placeholder = { wa: '08123456789', tg: 'username', email: 'nama@email.com' }[j]; $('ke').inputMode = { wa: 'tel', tg: 'text', email: 'email' }[j]; };
-  const rapikanKontak = () => { const j = $('jenis').value; let v = $('ke').value.trim(); if (!v) return { jenis: j, ke: '' }; if (j == 'wa') { v = v.replace(/\D/g, '').replace(/^0/, '62'); return /^\d{9,15}$/.test(v) ? { jenis: j, ke: v } : null; } if (j == 'tg') { v = v.replace(/^.*t\.me\//, '').replace(/^@/, ''); return /^\w{4,32}$/.test(v) ? { jenis: j, ke: v } : null; } return /^\S+@\S+\.\S+$/.test(v) ? { jenis: j, ke: v } : null; };
+  const labelKe = () => { const j = $('jenis').value, kotak = j == 'kartu'; $('ke').parentElement.hidden = kotak; $('kef').textContent = kotak ? 'Balasannya masuk ke bagian Balasan di sini, dan cuma bisa dibuka pakai kunci pemilik.' : 'Cuma terlihat oleh orang yang passcode-nya cocok. Kosongkan kalau tidak mau dibalas lewat kartu.'; if (kotak) return; $('kel').textContent = { wa: 'Nomor WhatsApp', tg: 'Username Telegram', email: 'Alamat email' }[j]; $('ke').placeholder = { wa: '08123456789', tg: 'username', email: 'nama@email.com' }[j]; $('ke').inputMode = { wa: 'tel', tg: 'text', email: 'email' }[j]; };
+  const rapikanKontak = () => { const j = $('jenis').value; if (j == 'kartu') return { jenis: j, ke: '' }; let v = $('ke').value.trim(); if (!v) return { jenis: j, ke: '' }; if (j == 'wa') { v = v.replace(/\D/g, '').replace(/^0/, '62'); return /^\d{9,15}$/.test(v) ? { jenis: j, ke: v } : null; } if (j == 'tg') { v = v.replace(/^.*t\.me\//, '').replace(/^@/, ''); return /^\w{4,32}$/.test(v) ? { jenis: j, ke: v } : null; } return /^\S+@\S+\.\S+$/.test(v) ? { jenis: j, ke: v } : null; };
   $('jenis').onchange = () => { $('ke').value = ''; labelKe(); ubah(); }; $('ke').oninput = ubah;
 
   /* ---- orang ---- */
@@ -210,10 +225,10 @@ const KELOLA = (() => {
   $('ks').onclick = tinggal; $('kelola').addEventListener('cancel', tinggal); $('kelolab').onclick = buka;
   const tampilkan = () => { $('kelolab').hidden = false; kait.ukur && kait.ukur(); };
   if (rumah) { // server sendiri: ada tombol keluar, dan panelnya mengunci sendiri kalau lama didiamkan
-    $('p-album').querySelector(':scope > .fine').remove(); const k = tombol('Keluar', async () => { if (belum && !k.siap) { k.siap = true; return kabar('Perubahannya belum disimpan. Tekan Keluar sekali lagi kalau memang mau ditinggal.', 'err'); } await rumah.keluar(); location.replace(location.pathname); });
+    $('jenis').prepend(new Option('Kartu ini', 'kartu')); $('p-album').querySelector(':scope > .fine').remove(); const k = tombol('Keluar', async () => { if (belum && !k.siap) { k.siap = true; return kabar('Perubahannya belum disimpan. Tekan Keluar sekali lagi kalau memang mau ditinggal.', 'err'); } await rumah.keluar(); location.replace(location.pathname); });
     k.id = 'kkeluar'; k.className = 'btn gho'; $('simpan').after(k); let t = 0; const lagi = () => { clearTimeout(t); t = setTimeout(async () => { if (!kerja || sibuk) return lagi(); if (belum) return lagi(); await rumah.keluar(); location.replace(location.pathname); }, 15 * 60e3); }; for (const j of ['pointerdown', 'keydown']) addEventListener(j, lagi, { passive: true }); lagi();
     rumah.pemilik().then(v => v && tampilkan());
-  }
+  } else { $('b-balasan').remove(); $('p-balasan').remove(); }
   (async () => { try { const u = window.claude && claude.use && await claude.use('user'); if (u && await u.isOwner()) tampilkan(); } catch {} })();
   return { mulai(k) { kait = k; if (location.hash == '#kelola') { tampilkan(); buka(); } } };
 })();

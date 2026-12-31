@@ -1,7 +1,7 @@
 /* Gerbang passcode dan surat pribadi. Kunci dan hak aksesnya ada di kunci.js, pengelolaannya di kelola.js. */
 const SURAT = (() => {
   const $ = i => document.getElementById(i), pesanKosong = { v: 1, garam: '', putaran: KUNCI.PUTARAN, surat: [], brankas: null };
-  let berkas = null, teks = '', isi = null, masuk = false, kait = {};
+  let berkas = null, teks = '', isi = null, bekal = null, masuk = false, kait = {};
   const muat = async () => { if (berkas) return berkas; const r = await fetch('pesan.json', { cache: 'no-store' }); if (!r.ok) throw 0; teks = await r.text(); const b = JSON.parse(teks); return berkas = b && Array.isArray(b.surat) ? b : pesanKosong; };
   const draf = { get ada() { try { return sessionStorage.getItem('rewind-balasan') || ''; } catch { return ''; } }, set ada(v) { try { v ? sessionStorage.setItem('rewind-balasan', v) : sessionStorage.removeItem('rewind-balasan'); } catch {} } }; // balasan yang belum terkirim tidak hilang kalau kartunya dimuat ulang
   const ingat = v => { try { v ? sessionStorage.setItem('rewind-passcode', v) : sessionStorage.removeItem('rewind-passcode'); } catch {} }, diingat = () => { try { return sessionStorage.getItem('rewind-passcode'); } catch { return null; } };
@@ -25,7 +25,7 @@ const SURAT = (() => {
   async function cocokkan(kode) { // '' kalau cocok, selain itu alasannya
     if (!KUNCI.bisa) return 'alat'; let b, s = null; try { b = await muat(); } catch { return 'koneksi'; }
     try { s = await KUNCI.surat(b, kode); } catch {} if (!s) { ingat(''); return 'cocok'; }
-    ingat(kode); isi = s; masuk = true; kait.kenal(s.nama); ALBUM.atur(s.album); return '';
+    ingat(kode); isi = s; bekal = await KUNCI.bekal(b, kode); masuk = true; kait.kenal(s.nama); ALBUM.atur(s.album); return '';
   }
   async function coba(kode, diam) {
     sibuk(true); const g0 = await cocokkan(kode); sibuk(false);
@@ -41,16 +41,23 @@ const SURAT = (() => {
   /* ---- surat ---- */
   let lanjut = false;
   function tampil(terus, contoh) { // terus: setelah ditutup, kartunya langsung dibuka
-    const s = contoh || isi; if (!s) return; lanjut = !!terus; const b = s.balas || {}, ada = !!b.ke;
+    const s = contoh || isi; if (!s) return; lanjut = !!terus; const b = s.balas || {}, kotak = b.jenis == 'kartu', ada = kotak ? !!(contoh || (s.kotak && window.RUMAH)) : !!b.ke; // kartu = disimpan di server, dibaca Reez lewat panelnya
     $('sk').textContent = `Untuk ${s.nama},`; $('si').textContent = ''; for (const p of s.pesan.split(/\n{2,}/)) { const e = document.createElement('p'); e.textContent = p; $('si').append(e); }
-    $('sb').hidden = !ada; $('st').querySelector('span').textContent = terus ? 'Lanjut buka kartu' : 'Tutup'; $('bi').textContent = { wa: 'WhatsApp akan terbuka dengan pesanmu. Tinggal tekan kirim.', tg: 'Telegram akan terbuka dengan pesanmu. Kalau kosong, tempel dari tombol Salin.', email: 'Gmail akan terbuka dengan pesanmu. Tinggal tekan kirim.' }[b.jenis] || '';
-    $('bk').textContent = { wa: 'Kirim lewat WhatsApp', tg: 'Kirim lewat Telegram', email: 'Kirim lewat email' }[b.jenis] || 'Kirim'; $('bl').value = contoh ? '' : draf.ada; tautan(b, s.nama); $('bl').oninput = () => { if (!contoh) draf.ada = $('bl').value; tautan(b, s.nama); };
+    $('sb').hidden = !ada; $('st').querySelector('span').textContent = terus ? 'Lanjut buka kartu' : 'Tutup'; $('bi').textContent = { wa: 'WhatsApp akan terbuka dengan pesanmu. Tinggal tekan kirim.', tg: 'Telegram akan terbuka dengan pesanmu. Kalau kosong, tempel dari tombol Salin.', email: 'Gmail akan terbuka dengan pesanmu. Tinggal tekan kirim.', kartu: contoh ? 'Ini cuma contoh. Balasannya nanti muncul di bagian Balasan.' : 'Cuma Reez yang bisa membacanya.' }[b.jenis] || ''; $('bi').classList.remove('galat');
+    $('bk').hidden = $('bs').hidden = kotak; $('bt').hidden = !kotak; $('bl').toggleAttribute('maxlength', false); if (kotak) $('bl').maxLength = 3000;
+    $('bk').textContent = { wa: 'Kirim lewat WhatsApp', tg: 'Kirim lewat Telegram', email: 'Kirim lewat email' }[b.jenis] || 'Kirim'; $('bl').value = contoh ? '' : draf.ada; const segar = () => kotak ? $('bt').disabled = !!contoh || mengirim || !$('bl').value.trim() : tautan(b, s.nama); segar(); $('bl').oninput = () => { if (!contoh) draf.ada = $('bl').value; segar(); };
     $('surat').showModal(); $('surat').scrollTop = 0; $('st').focus({ preventScroll: true }); kait.surat(true); if (!contoh) $('amplop').classList.remove('baru');
   }
   function tautan(b, nama) {
     const t = $('bl').value.trim(), q = encodeURIComponent(t), a = $('bk'), u = { wa: `https://wa.me/${b.ke}?text=${q}`, tg: `https://t.me/${b.ke}?text=${q}`, email: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(b.ke || '')}&su=${encodeURIComponent('Balasan kartu Rewind 2026 dari ' + nama)}&body=${q}` }[b.jenis];
     if (t && u) { a.href = u; a.removeAttribute('aria-disabled'); } else { a.removeAttribute('href'); a.setAttribute('aria-disabled', 'true'); } $('bs').disabled = !t;
   }
+  let mengirim = false;
+  $('bt').onclick = async () => { // balasannya dikunci dulu di sini, baru dikirim
+    const t = $('bl').value.trim(), b = $('bt'), kabar = (s, salah) => { $('bi').textContent = s; $('bi').classList.toggle('galat', !!salah); }; if (!t || mengirim) return;
+    mengirim = b.disabled = $('bl').readOnly = true; b.textContent = 'Mengirim…'; let g; try { g = await RUMAH.balas({ ...bekal, ...await KUNCI.segel(isi.kotak, { dari: isi.id, nama: isi.nama, teks: t }) }); } catch { g = 'Belum terkirim. Coba sebentar lagi.'; }
+    mengirim = $('bl').readOnly = false; b.textContent = 'Kirim balasan'; if (g) { b.disabled = false; return kabar(g, true); } draf.ada = ''; $('bl').value = ''; kabar('Terkirim. Makasih sudah membalas.'); if ($('surat').open) $('st').focus({ preventScroll: true });
+  };
   tombolSalin($('bs'), () => $('bl').value.trim()); $('st').onclick = () => $('surat').close();
   $('surat').addEventListener('close', () => { kait.surat(false); if (lanjut) { lanjut = false; gerbang(''); kait.buka(); } });
   $('surat').addEventListener('pointerdown', e => { if (e.target == $('surat')) $('surat').close(); });

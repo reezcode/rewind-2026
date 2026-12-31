@@ -14,6 +14,7 @@ window.RUMAH = (() => {
     if (r.d.kode == 'belum_diatur') return 'Kunci pemilik belum dibuat di server. Jalankan perintah atur-kunci dulu, lalu coba lagi.';
     return r.status == 401 ? 'Kuncinya belum cocok.' : r.status == 403 ? 'Alamat halaman ini tidak cocok dengan pengaturan ALAMAT di server.' : 'Servernya belum bisa dihubungi. Coba sebentar lagi.';
   };
+  const bersesi = async f => { let r = await f(); if (r.status == 401 && bukti && !await login()) r = await f(); return r; }; // sesinya habis: masuk lagi diam-diam, lalu diulang sekali
   return {
     async pemilik() { try { return !!(await kirim('status')).d.masuk; } catch { return false; } },
     async masuk(kunci) { // '' kalau berhasil, selain itu alasannya
@@ -24,10 +25,18 @@ window.RUMAH = (() => {
     },
     async publish(berkas) { // sama bentuknya dengan penyimpanan di Claude: { jalur: isi, atau null untuk dihapus }
       const coba = async () => kirim('simpan', { dasar: versi || await sidik(SURAT.teks), berkas }); let r;
-      try { r = await coba(); if (r.status == 401 && bukti && !await login()) r = await coba(); } catch { throw { code: 'upstream_error' }; }
+      try { r = await bersesi(coba); } catch { throw { code: 'upstream_error' }; }
       if (!r.ok) throw { code: r.d.kode || { 401: 'sesi', 409: 'conflict', 413: 'too_large' }[r.status] || 'upstream_error' };
       versi = r.d.versi; return { version: versi };
     },
+    async balas(isi) { // balasan dari pengunjung, sudah terkunci; '' kalau terkirim, selain itu alasannya
+      let r; try { r = await kirim('balas', isi); } catch { return 'Belum terkirim. Cek koneksimu, lalu coba lagi.'; } if (r.ok) return '';
+      if (r.status == 401) return 'Belum terkirim karena suratnya sudah diperbarui. Muat ulang kartunya, masuk lagi, lalu kirim.';
+      if (r.status == 429) return 'Barusan sudah kirim beberapa kali. Tunggu semenit, lalu coba lagi.';
+      return r.d.kode == 'penuh' ? 'Kotak balasannya sudah penuh. Kabari Reez langsung, ya.' : r.status == 413 ? 'Balasannya kepanjangan. Coba dipendekkan sedikit.' : 'Belum terkirim. Coba sebentar lagi.';
+    },
+    async balasan() { const r = await bersesi(() => kirim('balasan')); if (!r.ok) throw r; return r.d.balasan; }, // semua balasan yang masuk, masih terkunci
+    async hapusBalasan(id) { try { return (await bersesi(() => kirim('balasan-hapus', { id }))).ok; } catch { return false; } },
     async keluar() { bukti = ''; try { await kirim('keluar', {}); } catch {} },
   };
 })();

@@ -1,7 +1,7 @@
-/* Server admin. Cuma lima alamat: status, masuk, keluar, simpan, dan cek hidup. Tanpa paket npm sama sekali. */
+/* Server admin. Cuma delapan alamat: status, masuk, keluar, simpan, tiga untuk balasan surat, dan cek hidup. Tanpa paket npm sama sekali. */
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { bacaAdmin, simpan, siapkan, Tolak } from './gudang.mjs';
+import { bacaAdmin, daftarBalasan, hapusBalasan, simpan, simpanBalasan, siapkan, Tolak } from './gudang.mjs';
 import { cocok } from './turunan.mjs';
 
 const PORT = Number(process.env.PORT_API) || 8081, ALAMAT = (process.env.ALAMAT || '').trim().replace(/\/+$/, '');
@@ -57,6 +57,11 @@ const ALUR = {
     if (!sesiDari(q, await bacaAdmin())) throw new Tolak(401, 'sesi'); // diperiksa sebelum isinya dibaca
     const d = await baca(q, BATAS_KIRIM), h = await simpan(d.dasar, d.berkas); catat('simpan', { ip: ip(q), ditulis: h.ditulis, dihapus: h.dihapus }); jawab(r, 200, { versi: h.versi });
   },
+  'POST /api/balas': async (q, r) => { // satu-satunya yang boleh dipakai pengunjung: harus membawa bukti dari passcode yang masih berlaku
+    const d = await baca(q, 32 * 1024); try { await simpanBalasan(d); } catch (e) { if (e instanceof Tolak) catat('balasan_ditolak', { ip: ip(q), kode: e.kode }); throw e; } catat('balasan', { ip: ip(q) }); jawab(r, 200, { terkirim: true });
+  },
+  'GET /api/balasan': async (q, r) => { if (!sesiDari(q, await bacaAdmin())) throw new Tolak(401, 'sesi'); jawab(r, 200, { balasan: await daftarBalasan() }); },
+  'POST /api/balasan-hapus': async (q, r) => { if (!sesiDari(q, await bacaAdmin())) throw new Tolak(401, 'sesi'); const d = await baca(q, 1024); await hapusBalasan(d.id); catat('balasan_dihapus', { ip: ip(q) }); jawab(r, 200, { dihapus: true }); },
 };
 
 export async function jalankan() {
